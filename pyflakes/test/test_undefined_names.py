@@ -754,6 +754,38 @@ class Test(TestCase):
             Z = (x for x in (a for a in T))
         ''')
 
+    def test_undefinedInClassComprehension(self):
+        """
+        Comprehensions and generators in a class body cannot access class
+        variables outside the outermost iterable.
+        """
+        self.flakes('''
+        class Test:
+            a = [1, 2, 3]
+            b = [1, 2, 3]
+            c = [i * j for i in a for j in b]
+        ''', m.UndefinedName)
+        self.flakes('''
+        class Test:
+            x = 1
+            a = [x for _ in range(2)]
+            b = {x for _ in range(2)}
+            c = {x: 1 for _ in range(2)}
+            d = (x for _ in range(2))
+        ''', m.UndefinedName, m.UndefinedName, m.UndefinedName, m.UndefinedName)
+        self.flakes('''
+        class Test:
+            a = [1, 2]
+            b = [i for i in a if i in a]
+        ''', m.UndefinedName)
+        self.flakes('''
+        def f():
+            x = 1
+            class Test:
+                y = [x for _ in range(2)]
+            return Test
+        ''')
+
     def test_undefinedInLoop(self):
         """
         The loop variable is defined after the expression is computed.
