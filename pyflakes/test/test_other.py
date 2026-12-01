@@ -2008,6 +2008,18 @@ class TestStringFormatting(TestCase):
             '%s after' % (x,)
         ''')
 
+    def test_percent_format_nested_parens_in_mapping_key(self):
+        self.flakes('''
+            d = {}
+            "test %(da.strftime('%a %Y-%m-%d'))s" % d
+        ''')
+        self.flakes('''
+            '%(a(b)(c))s' % {'a(b)(c)': 'ok'}
+        ''')
+        self.flakes('''
+            '%(a(b)s' % {'a(b': 'ok'}
+        ''', m.PercentFormatInvalidFormat)
+
 
 class TestAsyncStatements(TestCase):
 
