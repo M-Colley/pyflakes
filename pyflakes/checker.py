@@ -1339,11 +1339,17 @@ class Checker:
         handleChildren
 
     def SUBSCRIPT(self, node):
-        if _is_name_or_attr(node.value, 'Literal'):
+        if (
+                _is_name_or_attr(node.value, 'Literal') or
+                _is_typing(node.value, 'Literal', self.scopeStack)
+        ):
             self.handleNode(node.value, node)
             with self._enter_annotation(AnnotationState.NONE):
                 self.handleNode(node.slice, node)
-        elif _is_name_or_attr(node.value, 'Annotated'):
+        elif (
+                _is_name_or_attr(node.value, 'Annotated') or
+                _is_typing(node.value, 'Annotated', self.scopeStack)
+        ):
             self.handleNode(node.value, node)
 
             if isinstance(node.slice, ast.Tuple):
