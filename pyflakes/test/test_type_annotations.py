@@ -104,6 +104,65 @@ class TestTypeAnnotations(TestCase):
             def f(x): return x
        """)
 
+    def test_no_type_check(self):
+        self.flakes("""
+        from typing import no_type_check
+        from uplink import Consumer, get, Path, Query
+
+        class GitHub(Consumer):
+            @get("users/{user}/repos")
+            @no_type_check
+            def get_repos(self, user: Path, sort_by: Query("sort")):
+                pass
+        """)
+        self.flakes("""
+        import typing
+        from typing_extensions import no_type_check as ntc
+
+        @typing.no_type_check
+        def f(x: "not a type") -> "also not":
+            y: "still not" = 1
+            return y
+
+        @ntc
+        async def g(x: "not a type") -> "also not":
+            return x
+        """)
+        self.flakes("""
+        from __future__ import annotations
+        from typing import no_type_check
+        from uplink import Query
+
+        @no_type_check
+        def f(sort_by: Query("sort")) -> "not a type":
+            pass
+        """)
+        self.flakes("""
+        from typing import no_type_check
+
+        @no_type_check
+        class C:
+            x: "not a type" = 1
+
+            def m(self, y: "not a type") -> "also not":
+                return y
+        """)
+        self.flakes("""
+        from typing import no_type_check
+
+        @no_type_check
+        def f(sort_by: Query("sort")):
+            pass
+        """, m.UndefinedName)
+        self.flakes("""
+        def no_type_check(fn):
+            return fn
+
+        @no_type_check
+        def f(x: "undefined"):
+            pass
+        """, m.UndefinedName)
+
     def test_overload_in_class(self):
         self.flakes("""
         from typing import overload

@@ -726,6 +726,7 @@ class Checker:
     nodeDepth = 0
     offset = None
     _in_annotation = AnnotationState.NONE
+    _in_no_type_check = False
 
     def __init__(self, tree, filename='(none)', builtins=None,
                  withDoctest='PYFLAKES_DOCTEST' in os.environ):
@@ -765,19 +766,25 @@ class Checker:
         `callable` is called, the scope at the time this is called will be
         restored, however it will contain any new bindings added to it.
         """
-        self._deferred.append((callable, self.scopeStack[:], self.offset))
+        self._deferred.append((
+            callable,
+            self.scopeStack[:],
+            self.offset,
+            self._in_no_type_check,
+        ))
 
     def _run_deferred(self):
         self._running_deferred = True
 
-        orig = (self.scopeStack, self.offset)
+        orig = (self.scopeStack, self.offset, self._in_no_type_check)
 
         while self._deferred:
-            handler, scope, offset = self._deferred.popleft()
+            handler, scope, offset, in_no_type_check = self._deferred.popleft()
             self.scopeStack, self.offset = scope, offset
+            self._in_no_type_check = in_no_type_check
             handler()
 
-        self.scopeStack, self.offset = orig
+        self.scopeStack, self.offset, self._in_no_type_check = orig
 
     def _in_doctest(self):
         return (len(self.scopeStack) >= 2 and
@@ -1183,11 +1190,26 @@ class Checker:
 
     @contextlib.contextmanager
     def _enter_annotation(self, ann_type=AnnotationState.BARE):
-        orig, self._in_annotation = self._in_annotation, ann_type
+        orig = self._in_annotation
+        if not self._in_no_type_check:
+            self._in_annotation = ann_type
         try:
             yield
         finally:
             self._in_annotation = orig
+
+    @contextlib.contextmanager
+    def _enter_no_type_check(self, decorators):
+        orig = self._in_no_type_check
+        if not orig and any(
+                _is_typing(dec, 'no_type_check', self.scopeStack)
+                for dec in decorators
+        ):
+            self._in_no_type_check = True
+        try:
+            yield
+        finally:
+            self._in_no_type_check = orig
 
     @property
     def _in_postponed_annotation(self):
@@ -1966,8 +1988,9 @@ class Checker:
         for deco in node.decorator_list:
             self.handleNode(deco, node)
 
-        with self._type_param_scope(node):
-            self.LAMBDA(node)
+        with self._enter_no_type_check(node.decorator_list):
+            with self._type_param_scope(node):
+                self.LAMBDA(node)
 
         self.addBinding(node, FunctionDefinition(node.name, node))
         # doctest does not process doctest within a doctest,
@@ -2037,20 +2060,21 @@ class Checker:
         for deco in node.decorator_list:
             self.handleNode(deco, node)
 
-        with self._type_param_scope(node):
-            for baseNode in node.bases:
-                self.handleNode(baseNode, node)
-            for keywordNode in node.keywords:
-                self.handleNode(keywordNode, node)
-            with self.in_scope(ClassScope):
-                # doctest does not process doctest within a doctest
-                # classes within classes are processed.
-                if (self.withDoctest and
-                        not self._in_doctest() and
-                        not isinstance(self.scope, FunctionScope)):
-                    self.deferFunction(lambda: self.handleDoctests(node))
-                for stmt in node.body:
-                    self.handleNode(stmt, node)
+        with self._enter_no_type_check(node.decorator_list):
+            with self._type_param_scope(node):
+                for baseNode in node.bases:
+                    self.handleNode(baseNode, node)
+                for keywordNode in node.keywords:
+                    self.handleNode(keywordNode, node)
+                with self.in_scope(ClassScope):
+                    # doctest does not process doctest within a doctest
+                    # classes within classes are processed.
+                    if (self.withDoctest and
+                            not self._in_doctest() and
+                            not isinstance(self.scope, FunctionScope)):
+                        self.deferFunction(lambda: self.handleDoctests(node))
+                    for stmt in node.body:
+                        self.handleNode(stmt, node)
 
         self.addBinding(node, ClassDefinition(node.name, node))
 
