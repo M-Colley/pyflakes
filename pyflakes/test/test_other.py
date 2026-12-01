@@ -324,6 +324,44 @@ class Test(TestCase):
             pass
         ''', m.RedefinedWhileUnused)
 
+    def test_dunderClassPropertyRedefinition(self):
+        """
+        Defining a __class__ property with a setter does not emit
+        RedefinedWhileUnused, while genuinely unused __class__ redefinitions
+        still do.
+        """
+        self.flakes('''
+        class A:
+            @property
+            def __class__(self):
+                return int
+            @__class__.setter
+            def __class__(self, value):
+                raise NotImplementedError()
+        ''')
+        self.flakes('''
+        class A:
+            def __class__(self):
+                return int
+            def __class__(self):
+                return str
+        ''', m.RedefinedWhileUnused)
+        self.flakes('''
+        class A:
+            @property
+            def __class__(self):
+                return int
+            def f(self):
+                return __class__
+            def __class__(self):
+                return str
+        ''', m.RedefinedWhileUnused)
+        self.flakes('''
+        class A:
+            def f(self) -> '__class__':
+                return self
+        ''')
+
     def test_classWithReturn(self):
         """
         If a return is used inside a class, a warning is emitted.
